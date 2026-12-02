@@ -46,7 +46,11 @@ body.viewer .adm{display:none!important}
 </style><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script></head><body>
 <div id="login" class="card login"><h2>బలరాం సంగం</h2><p class="muted">Login లేకుండా లెక్కలు కనిపించవు</p><input id="uid" placeholder="User ID"><div class="pw"><input id="pwd" type="password" placeholder="Password"><button type="button" class="eye" onclick="eye('pwd')" title="Show / hide">&#128065;</button></div><button onclick="login()">Login</button><p id="err"></p><p id="firstMsg" class="muted"></p></div>
 <div id="app" class="hidden"><div class="top">బలరాం సంగం</div><div class="wrap">
-<div class="nav"><button onclick="page('dash')">Dashboard</button><button onclick="page('members')">Members</button><button onclick="page('monthly')">నెలవారీ లెక్కలు</button><button class="adm" onclick="page('deposit')">Add Money</button><button onclick="page('settings')">Settings</button><button class="adm" onclick="page('due')">బాకీ జాబితా</button></div>
+<div class="nav"><button onclick="page('dash')">Dashboard</button><button onclick="page('members')">Members</button><button onclick="page('monthly')">నెలవారీ లెక్కలు</button><button class="adm" onclick="page('deposit')">Add Money</button><button onclick="page('settings')">Settings</button><button class="adm" onclick="page('due')">బాకీ జాబితా</button><button class="adm" onclick="page('sheet')">నెల షీట్</button></div>
+<section id="sheet" class="page hidden adm"><div class="card"><div class="section-title">నెల షీట్ (ఒక నెల మొత్తం లెక్క)</div>
+<div class="np" style="display:grid;grid-template-columns:48px 1fr 48px;gap:6px;align-items:center"><button class="secondary" style="margin:0" onclick="msMove(-1)">&lsaquo;</button><input id="msM" type="month" style="margin:0" onchange="msRender()"><button class="secondary" style="margin:0" onclick="msMove(1)">&rsaquo;</button></div>
+<div id="msT" style="margin-top:12px"></div>
+<button class="np" style="margin-top:12px" onclick="window.print()">Print / PDF</button></div></section>
 <section id="due" class="page hidden"><div class="card"><div class="section-title">ఈ నెల లెక్క</div>
 <input id="dueM" type="month" onchange="dueRender()" style="margin-bottom:10px">
 <div class="summary"><div class="stat">ఇచ్చిన అప్పు<b id="dtL">₹0</b></div><div class="stat">కట్టిన అప్పు<b id="dtP">₹0</b></div><div class="stat">పొదుపు<b id="dtS">₹0</b></div><div class="stat">మిత్తి<b id="dtI">₹0</b></div><div class="stat">ఫైన్<b id="dtF">₹0</b></div><div class="stat">సంఘం ఖర్చులు<b id="dtE">₹0</b></div></div>
@@ -157,7 +161,7 @@ async function fn(b,retry){
 function page(id){
   document.querySelectorAll(".page").forEach(x=>x.classList.add("hidden"));
   el(id).classList.remove("hidden");
-  if(id==="dash")dash();if(id==="settings")el("rate").value=S.rate||"";if(id==="due")dueRender();
+  if(id==="dash")dash();if(id==="settings")el("rate").value=S.rate||"";if(id==="due")dueRender();if(id==="sheet")msRender();
   if(id==="members")members();
   if(id==="deposit"){gdRender();gpRender();dsRender();exRender();if(!el("gdD").value)el("gdD").value=new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"})}
   if(id==="monthly"){select();entries();if(!el("date").value)setTodayDate()}
@@ -558,6 +562,40 @@ async function gpDel(id){
   const {error}=await sb.from("group_income").delete().eq("id",id);
   if(error)return alert(error.message);
   await load();render();gpRender();
+}
+
+function msMove(d){
+  const i=el("msM");if(!i.value)i.value=new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"}).slice(0,7);
+  let [y,m]=i.value.split("-").map(Number);m+=d;if(m<1){m=12;y--}if(m>12){m=1;y++}
+  i.value=y+"-"+String(m).padStart(2,"0");msRender();
+}
+function msRender(){
+  if(!ADM)return;
+  const mi=el("msM");if(!mi.value)mi.value=new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"}).slice(0,7);
+  const mo=mi.value;
+  const mem=S.m.filter(m=>m.a||S.e.some(e=>e.m==m.id&&e.mo===mo)).slice().sort((a,b)=>String(a.n).localeCompare(String(b.n)));
+  const T0={s:0,gs:0,l:0,p:0,i:0,f:0,rec:0};
+  const rows=mem.map((m,k)=>{
+    const cur=S.e.filter(e=>e.m==m.id&&e.mo===mo);
+    const o={s:0,gs:0,l:0,p:0,i:0,f:0};
+    cur.forEach(e=>{if(e.title)o.gs+=+e.s||0;else{o.s+=+e.s||0;o.l+=+e.l||0;o.p+=+e.loanPaid||0;o.i+=+e.i||0;o.f+=+e.f||0}});
+    const rec=R2(o.s+o.p+o.i+o.f),tm=totalsForMember(m.id,mo);
+    Object.keys(o).forEach(x=>T0[x]+=o[x]);T0.rec+=rec;
+    const z=v=>v?M(v):"<span class=\"muted\">-</span>";
+    return `<tr><td>${k+1}</td><td style="white-space:nowrap">${esc(m.n)}</td><td>${z(o.s)}</td><td>${z(o.l)}</td><td>${z(o.p)}</td><td>${z(o.i)}</td><td>${z(o.f)}</td><td><b>${z(rec)}</b></td><td>${z(o.gs)}</td><td>${M(tm.s)}</td><td>${M(tm.remaining)}</td></tr>`;
+  }).join("");
+  const gm=k=>S.g.filter(x=>x.k===k&&String(x.d).slice(0,7)===mo).reduce((a,x)=>a+x.a,0);
+  const gp=gm("pond"),ge=gm("exp"),gd=gm("dist");
+  const c={s:0,l:0,p:0,i:0,f:0};S.e.filter(e=>e.mo<=mo).forEach(e=>{c.s+=+e.s||0;c.l+=+e.l||0;c.p+=+e.loanPaid||0;c.i+=+e.i||0;c.f+=+e.f||0});
+  const cg=k=>S.g.filter(x=>x.k===k&&String(x.d).slice(0,7)<=mo).reduce((a,x)=>a+x.a,0);
+  const cash=R2(c.s+c.i+c.f+cg("pond")+c.p-c.l-cg("dist")-cg("exp")),av=R2(c.s+c.i+c.f-cg("dist"));
+  const th="background:#f0f5f1";
+  const line=(t,v,sg)=>`<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid #eef3f0"><span>${sg||""} ${t}</span><b>${v}</b></div>`;
+  el("msT").innerHTML=`<div style="font-size:17px;font-weight:800;margin-bottom:8px">బలరాం సంగం &middot; ${esc(mo)}</div>
+  <div style="overflow-x:auto"><table style="min-width:760px;font-size:13px"><tr><th>#</th><th>పేరు</th><th>పొదుపు</th><th>తీసుకున్న అప్పు</th><th>కట్టిన అప్పు</th><th>మిత్తి</th><th>ఫైన్</th><th>ఈ నెల వసూలు</th><th>గ్రూప్ వాటా</th><th>మొత్తం పొదుపు</th><th>మిగిలిన అప్పు</th></tr>${rows||'<tr><td colspan="11">సభ్యులు లేరు</td></tr>'}
+  <tr style="font-weight:800;${th}"><td></td><td>మొత్తం</td><td>${M(T0.s)}</td><td>${M(T0.l)}</td><td>${M(T0.p)}</td><td>${M(T0.i)}</td><td>${M(T0.f)}</td><td>${M(R2(T0.rec))}</td><td>${M(T0.gs)}</td><td>${M(c.s)}</td><td>${M(Math.max(0,c.l-c.p))}</td></tr></table></div>
+  <div class="muted" style="margin-top:6px">ఈ నెల వసూలు = పొదుపు + కట్టిన అప్పు + మిత్తి + ఫైన్. మొత్తం పొదుపు, మిగిలిన అప్పు = ఈ నెల చివరి వరకు.</div>
+  <div style="margin-top:14px"><b>సంఘం ఈ నెల</b>${line("చెరువు చేపల లాభం",MS(gp),"+")}${line("సంఘం ఖర్చులు",M(ge),"\u2212")}${gd?line("పొదుపులో కలిపి పంచినది",M(gd),"\u2212"):""}${line("నెల చివరి సంఘం నిలువ","<span style=\"color:"+(cash<0?"#b42318":"inherit")+"\">"+MS(cash)+"</span>")}${line("అసలు మొత్తం",M(av))}</div>`;
 }
 function money(v){return Number(v||0).toLocaleString('en-IN',{maximumFractionDigits:2});}
 </script></body></html>
